@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coco</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="coco-container" class="coco idle">
+    <img id="coco-img" alt="Coco" draggable="false" />
+    <div id="coco-shadow" class="shadow"></div>
+  </div>
+
+  <!-- Context menu -->
+  <div id="context-menu" class="context-menu hidden">
+    <div class="menu-item" data-action="scale-up">放大 🔍</div>
+    <div class="menu-item" data-action="scale-down">缩小 🔎</div>
+    <div class="menu-separator"></div>
+    <div class="menu-item" data-action="toggle-animation">暂停动作 ⏸</div>
+    <div class="menu-item" data-action="toggle-top">置顶 🔝</div>
+    <div class="menu-separator"></div>
+    <div class="menu-item" data-action="quit">退出 ❌</div>
+  </div>
+
+  <script type="module" src="index.ts"></script>
+</body>
+</html>

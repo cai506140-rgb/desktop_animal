@@ -1,0 +1,194 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coco {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  transition: transform 0.3s ease;
+}
+
+.coco:active {
+  cursor: grabbing;
+}
+
+.coco img {
+  position: absolute;
+  width: 85%;
+  height: 85%;
+  object-fit: cover;
+  /* Soft elliptical mask for a cutout look */
+  -webkit-mask-image: radial-gradient(
+    ellipse 40% 38% at 50% 42%,
+    black 65%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 40% 38% at 50% 42%,
+    black 65%,
+    transparent 100%
+  );
+  image-rendering: auto;
+  pointer-events: none;
+  transition: transform 0.2s ease;
+}
+
+.shadow {
+  position: absolute;
+  bottom: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 50%;
+  height: 8%;
+  background: radial-gradient(
+    ellipse 100% 100% at 50% 50%,
+    rgba(0, 0, 0, 0.25),
+    transparent
+  );
+  border-radius: 50%;
+  pointer-events: none;
+  transition: all 0.3s ease;
+}
+
+/* ---- Animation States ---- */
+
+/* Idle - subtle breathing */
+.coco.idle img {
+  animation: breathe 4s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.02); }
+}
+
+/* Hover - look up / wiggle */
+.coco.hover img {
+  animation: wiggle 0.6s ease-in-out;
+}
+
+@keyframes wiggle {
+  0% { transform: scale(1) rotate(0deg); }
+  15% { transform: scale(1.08) rotate(-3deg); }
+  30% { transform: scale(1.08) rotate(3deg); }
+  45% { transform: scale(1.06) rotate(-2deg); }
+  60% { transform: scale(1.06) rotate(2deg); }
+  75% { transform: scale(1.03) rotate(-1deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* Jump */
+.coco.jump img {
+  animation: jump 0.7s ease-in-out;
+}
+
+@keyframes jump {
+  0% { transform: translateY(0) scale(1, 1); }
+  15% { transform: translateY(0) scale(0.9, 1.1); }
+  35% { transform: translateY(-35px) scale(1.05, 0.95); }
+  50% { transform: translateY(-40px) scale(1.1, 0.9); }
+  65% { transform: translateY(-35px) scale(1.05, 0.95); }
+  85% { transform: translateY(0) scale(0.95, 1.05); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+/* Stretch */
+.coco.stretch img {
+  animation: stretch 1.5s ease-in-out;
+}
+
+@keyframes stretch {
+  0% { transform: scale(1, 1) rotate(0deg); }
+  10% { transform: scale(0.95, 1.05) rotate(-2deg); }
+  25% { transform: scale(1.1, 0.9) rotate(0deg); }
+  40% { transform: scale(0.95, 1.08) rotate(2deg); }
+  55% { transform: scale(1.08, 0.92) rotate(-1deg); }
+  70% { transform: scale(0.98, 1.03) rotate(0deg); }
+  100% { transform: scale(1, 1) rotate(0deg); }
+}
+
+/* Sleepy - slow sway */
+.coco.sleepy img {
+  animation: sleepy 3s ease-in-out infinite;
+}
+
+@keyframes sleepy {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(0.98) rotate(-2deg); }
+  75% { transform: scale(0.98) rotate(2deg); }
+}
+
+/* Blink overlay */
+.coco.blink img::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  animation: blinkMask 0.3s ease-in-out;
+}
+
+@keyframes blinkMask {
+  0%, 100% { background: transparent; }
+  50% { background: rgba(0, 0, 0, 0.4); }
+}
+
+/* ---- Context Menu ---- */
+.context-menu {
+  position: fixed;
+  background: rgba(40, 40, 40, 0.92);
+  backdrop-filter: blur(10px);
+  border-radius: 10px;
+  padding: 6px 0;
+  min-width: 150px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  z-index: 9999;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  color: #eee;
+}
+
+.context-menu.hidden {
+  display: none;
+}
+
+.menu-item {
+  padding: 8px 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.menu-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.menu-separator {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 4px 10px;
+}
