@@ -1,0 +1,1 @@
+const e = require('electron'); console.log('type:', typeof e); if (typeof e === 'object') { console.log('keys:', Object.keys(e).slice(0,10)); e.app.whenReady().then(() => { console.log('ready'); e.app.quit(); }); }
