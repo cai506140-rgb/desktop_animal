@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "Coco mixed photo pet",
+  "canvasSize": 280,
+  "baseLayers": [
+    "tail",
+    "body",
+    "belly-fluff",
+    "face",
+    "whiskers",
+    "paws"
+  ],
+  "layers": [
+    { "id": "tail", "path": "tail.png", "role": "photo", "visible": "always" },
+    { "id": "body", "path": "body.png", "role": "photo", "visible": "always" },
+    { "id": "belly-fluff", "path": "belly-fluff.png", "role": "photo", "visible": "always" },
+    { "id": "face", "path": "face.png", "role": "photo", "visible": "always" },
+    { "id": "whiskers", "path": "whiskers.png", "role": "drawn-detail", "visible": "always" },
+    { "id": "paws", "path": "paws.png", "role": "drawn-detail", "visible": "always" },
+    { "id": "blush", "path": "blush.png", "role": "expression", "visible": ["pet", "happy", "drop"] },
+    { "id": "eyes-happy", "path": "eyes-happy.png", "role": "expression", "visible": ["pet", "happy"] },
+    { "id": "eyes-sleepy", "path": "eyes-sleepy.png", "role": "expression", "visible": ["sleepy"] },
+    { "id": "heart", "path": "heart.png", "role": "effect", "visible": ["happy"] },
+    { "id": "motion-lines", "path": "motion-lines.png", "role": "effect", "visible": ["jump", "dragging", "drop"] },
+    { "id": "zzz", "path": "zzz.png", "role": "effect", "visible": ["sleepy"] }
+  ],
+  "actions": [
+    "idle",
+    "hover",
+    "pet",
+    "happy",
+    "jump",
+    "stretch",
+    "sleepy",
+    "dragging",
+    "drop"
+  ]
+}

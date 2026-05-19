@@ -7,20 +7,25 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="coco-container" class="coco idle">
-    <img id="coco-img" alt="Coco" draggable="false" />
+  <div id="coco-container" class="coco idle" aria-label="Coco 桌宠">
+    <div id="coco-stage" class="coco-stage"></div>
     <div id="coco-shadow" class="shadow"></div>
   </div>
 
-  <!-- Context menu -->
   <div id="context-menu" class="context-menu hidden">
-    <div class="menu-item" data-action="scale-up">放大 🔍</div>
-    <div class="menu-item" data-action="scale-down">缩小 🔎</div>
+    <button class="menu-item" type="button" data-action="scale-up">放大</button>
+    <button class="menu-item" type="button" data-action="scale-down">缩小</button>
     <div class="menu-separator"></div>
-    <div class="menu-item" data-action="toggle-animation">暂停动作 ⏸</div>
-    <div class="menu-item" data-action="toggle-top">置顶 🔝</div>
+    <button class="menu-item" type="button" data-action="toggle-animation">暂停动作</button>
+    <button class="menu-item" type="button" data-action="toggle-top">取消置顶</button>
     <div class="menu-separator"></div>
-    <div class="menu-item" data-action="quit">退出 ❌</div>
+    <button class="menu-item" type="button" data-test-state="pet">测试摸摸</button>
+    <button class="menu-item" type="button" data-test-state="happy">测试开心</button>
+    <button class="menu-item" type="button" data-test-state="jump">测试跳跃</button>
+    <button class="menu-item" type="button" data-test-state="stretch">测试伸懒腰</button>
+    <button class="menu-item" type="button" data-test-state="sleepy">测试困困</button>
+    <div class="menu-separator"></div>
+    <button class="menu-item" type="button" data-action="quit">退出</button>
   </div>
 
   <script type="module" src="index.ts"></script>

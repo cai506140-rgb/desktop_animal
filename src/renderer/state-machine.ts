@@ -1,4 +1,6 @@
-export type AnimationState = 'idle' | 'hover' | 'jump' | 'stretch' | 'sleepy';
+import type { CocoAction } from './coco-assets';
+
+export type AnimationState = CocoAction;
 
 export interface AnimationDef {
   state: AnimationState;
@@ -9,10 +11,14 @@ export interface AnimationDef {
 
 export const ANIMATIONS: Record<AnimationState, AnimationDef> = {
   idle:    { state: 'idle',    durationMs: 0,     cooldownMs: 0,     weight: 0 },
-  hover:   { state: 'hover',   durationMs: 600,   cooldownMs: 2000,  weight: 0 },
+  hover:   { state: 'hover',   durationMs: 700,   cooldownMs: 1200,  weight: 0 },
+  pet:     { state: 'pet',     durationMs: 900,   cooldownMs: 700,   weight: 0 },
+  happy:   { state: 'happy',   durationMs: 1300,  cooldownMs: 1800,  weight: 0 },
   jump:    { state: 'jump',    durationMs: 700,   cooldownMs: 8000,  weight: 3 },
   stretch: { state: 'stretch', durationMs: 1500,  cooldownMs: 15000, weight: 2 },
-  sleepy:  { state: 'sleepy',  durationMs: 3000,  cooldownMs: 10000, weight: 1 },
+  sleepy:  { state: 'sleepy',  durationMs: 3200,  cooldownMs: 10000, weight: 1 },
+  dragging:{ state: 'dragging',durationMs: 0,     cooldownMs: 0,     weight: 0 },
+  drop:    { state: 'drop',    durationMs: 650,   cooldownMs: 600,   weight: 0 },
 };
 
 export const RANDOM_ACTIONS: AnimationState[] = ['jump', 'stretch', 'sleepy'];
@@ -21,7 +27,8 @@ export class StateMachine {
   private current: AnimationState = 'idle';
   private locked = false;
   private cooldowns: Map<AnimationState, number> = new Map();
-  private timerId: ReturnType<typeof setTimeout> | null = null;
+  private endTimerId: ReturnType<typeof setTimeout> | null = null;
+  private randomTimerId: ReturnType<typeof setTimeout> | null = null;
   private onStateChange: ((state: AnimationState) => void) | null = null;
 
   constructor(onStateChange?: (state: AnimationState) => void) {
@@ -46,9 +53,17 @@ export class StateMachine {
     const lastUsed = this.cooldowns.get(state) ?? 0;
     if (def.cooldownMs > 0 && now - lastUsed < def.cooldownMs) return false;
 
-    // Hover can interrupt idle, but not other actions
+    if (state === 'dragging') {
+      this.transitionTo(state);
+      return true;
+    }
+
+    if (state === 'drop' && this.current === 'dragging') {
+      this.transitionTo(state);
+      return true;
+    }
+
     if (state === 'hover' && this.current !== 'idle') return false;
-    // Self-actions can't interrupt hover
     if (state !== 'hover' && state !== 'idle' && this.current === 'hover') return false;
 
     this.transitionTo(state);
@@ -64,8 +79,8 @@ export class StateMachine {
 
     if (state !== 'idle' && def.durationMs > 0) {
       this.locked = true;
-      if (this.timerId) clearTimeout(this.timerId);
-      this.timerId = setTimeout(() => {
+      if (this.endTimerId) clearTimeout(this.endTimerId);
+      this.endTimerId = setTimeout(() => {
         this.locked = false;
         this.transitionTo('idle');
       }, def.durationMs);
@@ -74,8 +89,8 @@ export class StateMachine {
 
   scheduleRandom(minDelay: number, maxDelay: number) {
     const delay = minDelay + Math.random() * (maxDelay - minDelay);
-    if (this.timerId) clearTimeout(this.timerId);
-    this.timerId = setTimeout(() => {
+    if (this.randomTimerId) clearTimeout(this.randomTimerId);
+    this.randomTimerId = setTimeout(() => {
       if (this.locked || this.current !== 'idle') {
         this.scheduleRandom(minDelay, maxDelay);
         return;
@@ -114,7 +129,8 @@ export class StateMachine {
   }
 
   reset() {
-    if (this.timerId) clearTimeout(this.timerId);
+    if (this.endTimerId) clearTimeout(this.endTimerId);
+    if (this.randomTimerId) clearTimeout(this.randomTimerId);
     this.current = 'idle';
     this.locked = false;
     this.cooldowns.clear();
@@ -122,7 +138,8 @@ export class StateMachine {
   }
 
   pause() {
-    if (this.timerId) clearTimeout(this.timerId);
+    if (this.endTimerId) clearTimeout(this.endTimerId);
+    if (this.randomTimerId) clearTimeout(this.randomTimerId);
     this.locked = true;
   }
 

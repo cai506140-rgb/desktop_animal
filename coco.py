@@ -1,37 +1,34 @@
 #!/usr/bin/env python3
-"""Coco Desktop Pet - A cute desktop companion."""
-import sys
+"""Coco Desktop Pet - a layered Coco-shaped desktop companion."""
 import json
-import os
+import math
 import random
+import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (
-    Qt, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QRect, QSize
-)
-from PySide6.QtGui import (
-    QPixmap, QPainter, QBitmap, QAction, QColor, QBrush, QPen, QRegion
-)
-from PySide6.QtWidgets import QApplication, QWidget, QLabel, QMenu
+from PySide6.QtCore import QPoint, QTimer, Qt
+from PySide6.QtGui import QColor, QBrush, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QWidget
 
-ASSETS_DIR = Path(__file__).parent / "assets"
+ASSETS_DIR = Path(__file__).parent / "assets" / "coco-pet"
+MANIFEST_PATH = ASSETS_DIR / "manifest.json"
 SETTINGS_PATH = Path(__file__).parent / "coco_settings.json"
-
-IMAGES = sorted(ASSETS_DIR.glob("*.jpg"))
-if not IMAGES:
-    IMAGES = sorted(ASSETS_DIR.glob("*.png"))
-if not IMAGES:
-    print("No images found in assets directory!")
-    sys.exit(1)
+CANVAS_SIZE = 280
 
 ANIM_STATES = {
-    "idle":    {"duration": 0,    "cooldown": 0,     "weight": 0},
-    "hover":   {"duration": 600,  "cooldown": 2000,  "weight": 0},
-    "jump":    {"duration": 700,  "cooldown": 8000,  "weight": 3},
-    "stretch": {"duration": 1500, "cooldown": 15000, "weight": 2},
-    "sleepy":  {"duration": 3000, "cooldown": 10000, "weight": 1},
+    "idle":     {"duration": 0,    "cooldown": 0,     "weight": 0},
+    "hover":    {"duration": 700,  "cooldown": 1200,  "weight": 0},
+    "pet":      {"duration": 900,  "cooldown": 700,   "weight": 0},
+    "happy":    {"duration": 1300, "cooldown": 1800,  "weight": 0},
+    "jump":     {"duration": 700,  "cooldown": 8000,  "weight": 3},
+    "stretch":  {"duration": 1500, "cooldown": 15000, "weight": 2},
+    "sleepy":   {"duration": 3200, "cooldown": 10000, "weight": 1},
+    "dragging": {"duration": 0,    "cooldown": 0,     "weight": 0},
+    "drop":     {"duration": 650,  "cooldown": 600,   "weight": 0},
 }
+
+RANDOM_ACTIONS = ["jump", "stretch", "sleepy"]
 
 DEFAULT_SETTINGS = {
     "scale": 1.0,
@@ -42,30 +39,73 @@ DEFAULT_SETTINGS = {
 }
 
 
+def clamp(value, lo=0.0, hi=1.0):
+    return max(lo, min(hi, value))
+
+
+def ease_sine(t):
+    return math.sin(clamp(t) * math.pi)
+
+
 class CocoPet(QWidget):
     def __init__(self):
         super().__init__()
         self.settings = self._load_settings()
+        self.manifest = self._load_manifest()
+        self.layers = self._load_layers()
         self.current_state = "idle"
+        self.state_started = time.time()
         self.locked = False
         self.cooldowns = {}
+
+        self.pointer_down = False
         self.dragging = False
-        self.drag_offset = QPoint()
-        self.current_image_idx = 0
-        self._idle_swap_timer = None
+        self.press_global = QPoint()
+        self.press_window = QPoint()
+        self.last_double_click_at = 0.0
+
         self._random_action_timer = None
+        self._state_done_timer = None
+        self._frame_timer = QTimer(self)
+        self._frame_timer.timeout.connect(self._render)
+        self._frame_timer.start(33)
 
         self._init_ui()
-        self._load_image()
         self._apply_scale()
         self._restore_position()
         self.show()
 
         if self.settings["animation_enabled"]:
-            self._start_idle_swap()
             self._schedule_random_action()
 
-    # --- UI Setup ---
+    # --- Setup ---
+
+    def _load_manifest(self):
+        try:
+            return json.loads(MANIFEST_PATH.read_text("utf-8"))
+        except Exception:
+            return {
+                "layers": [
+                    {"id": "tail", "path": "tail.png", "visible": "always"},
+                    {"id": "body", "path": "body.png", "visible": "always"},
+                    {"id": "belly-fluff", "path": "belly-fluff.png", "visible": "always"},
+                    {"id": "face", "path": "face.png", "visible": "always"},
+                    {"id": "whiskers", "path": "whiskers.png", "visible": "always"},
+                    {"id": "paws", "path": "paws.png", "visible": "always"},
+                ]
+            }
+
+    def _load_layers(self):
+        loaded = []
+        for layer in self.manifest.get("layers", []):
+            path = ASSETS_DIR / layer["path"]
+            pixmap = QPixmap(str(path))
+            if pixmap.isNull():
+                continue
+            loaded.append({**layer, "pixmap": pixmap})
+        if not loaded:
+            raise RuntimeError(f"No Coco pet layers found in {ASSETS_DIR}")
+        return loaded
 
     def _init_ui(self):
         self.setWindowTitle("Coco")
@@ -89,223 +129,192 @@ class CocoPet(QWidget):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
 
-    # --- Image Loading & Masking ---
+    # --- State machine ---
 
-    def _load_image(self, idx=None):
-        if idx is None:
-            idx = self.current_image_idx
-        else:
-            self.current_image_idx = idx
-
-        if idx >= len(IMAGES):
-            return
-
-        base = self.width() or 280
-        img_size = int(base * 0.8)
-        pixmap = QPixmap(str(IMAGES[idx]))
-        pixmap = pixmap.scaled(
-            img_size, img_size,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation
-        )
-
-        # Elliptical soft mask for a pet cutout look
-        masked = QPixmap(pixmap.size())
-        masked.fill(Qt.GlobalColor.transparent)
-        p = QPainter(masked)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        cx = pixmap.width() // 2
-        cy = int(pixmap.height() * 0.42)
-        rx = int(pixmap.width() * 0.46)
-        ry = int(pixmap.height() * 0.44)
-        region = QRegion(cx - rx, cy - ry, rx * 2, ry * 2, QRegion.RegionType.Ellipse)
-        p.setClipRegion(region)
-        p.drawPixmap(0, 0, pixmap)
-        p.end()
-
-        self.masked_pixmap = masked
-        self._render_full()
-
-    def _render_full(self):
-        """Render the full window pixmap: shadow + masked image."""
-        base = self.width()
-        pm = QPixmap(base, base)
-        pm.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        # Shadow
-        shadow_h = int(base * 0.1)
-        shadow_y = base - shadow_h - int(base * 0.02)
-        shadow_w = int(base * 0.5)
-        shadow_x = (base - shadow_w) // 2
-        for r in range(shadow_h, 0, -1):
-            alpha = int(60 * r / shadow_h)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(QColor(0, 0, 0, alpha)))
-            p.drawEllipse(QPoint(base // 2, shadow_y + shadow_h // 2),
-                          shadow_w // 2, r)
-
-        # Masked image
-        mx = (base - self.masked_pixmap.width()) // 2
-        my = (base - self.masked_pixmap.height()) // 2
-        p.drawPixmap(mx, my, self.masked_pixmap)
-        p.end()
-
-        self.label.setPixmap(pm)
-        self.label.setGeometry(0, 0, base, base)
-
-    # --- State Machine ---
-
-    def request_state(self, state):
-        if self.locked:
+    def request_state(self, state, force=False):
+        if state not in ANIM_STATES:
             return False
-        if state != "idle" and self.current_state == state:
+        if not self.settings["animation_enabled"] and not force:
+            return False
+        if force:
+            self.locked = False
+            self._stop_state_timer()
+        if self.locked and state not in ("dragging", "drop"):
+            return False
+        if self.current_state == state and state not in ("idle", "dragging"):
             return False
 
-        info = ANIM_STATES.get(state, {})
-        cooldown = info.get("cooldown", 0)
-        if cooldown > 0:
-            last = self.cooldowns.get(state, 0)
-            if time.time() * 1000 - last < cooldown:
-                return False
+        info = ANIM_STATES[state]
+        last = self.cooldowns.get(state, 0)
+        if not force and info["cooldown"] and time.time() * 1000 - last < info["cooldown"]:
+            return False
 
         if state == "hover" and self.current_state != "idle":
             return False
-        if state not in ("hover", "idle") and self.current_state == "hover":
+        if state not in ("hover", "idle", "dragging", "drop") and self.current_state == "hover":
             return False
 
         self._transition_to(state)
         return True
 
     def _transition_to(self, state):
-        info = ANIM_STATES.get(state, {})
+        self.current_state = state
+        self.state_started = time.time()
         self.cooldowns[state] = time.time() * 1000
+        self._stop_state_timer()
 
-        if hasattr(self, 'anim') and self.anim:
-            self.anim.stop()
-
-        self._apply_state(state)
-
-        duration = info.get("duration", 0)
+        duration = ANIM_STATES[state]["duration"]
         if state != "idle" and duration > 0:
             self.locked = True
-            QTimer.singleShot(duration, self._on_anim_done)
+            self._state_done_timer = QTimer(self)
+            self._state_done_timer.setSingleShot(True)
+            self._state_done_timer.timeout.connect(self._on_state_done)
+            self._state_done_timer.start(duration)
+        else:
+            self.locked = False
+        self._render()
 
-    def _on_anim_done(self):
+    def _stop_state_timer(self):
+        if self._state_done_timer:
+            self._state_done_timer.stop()
+            self._state_done_timer = None
+
+    def _on_state_done(self):
         self.locked = False
         if self.current_state != "idle":
             self._transition_to("idle")
 
-    # --- Animation States ---
+    # --- Rendering ---
 
-    def _apply_state(self, state):
-        self.current_state = state
+    def _render(self):
+        base = max(self.width(), 1)
+        scale = base / CANVAS_SIZE
+        canvas = QPixmap(base, base)
+        canvas.fill(Qt.GlobalColor.transparent)
 
-        if state == "idle":
-            self._randomize_image()
-            self._anim_breath()
-        elif state == "hover":
-            self._anim_hover()
+        painter = QPainter(canvas)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.scale(scale, scale)
+
+        elapsed_ms = (time.time() - self.state_started) * 1000
+        duration = max(ANIM_STATES[self.current_state]["duration"], 1)
+        progress = clamp(elapsed_ms / duration)
+
+        self._draw_shadow(painter, progress)
+        for layer in self.layers:
+            if self._layer_visible(layer, self.current_state):
+                self._draw_layer(painter, layer, progress)
+
+        painter.end()
+        self.label.setPixmap(canvas)
+        self.label.setGeometry(0, 0, base, base)
+
+    def _layer_visible(self, layer, state):
+        visible = layer.get("visible", "always")
+        return visible == "always" or state in visible
+
+    def _draw_shadow(self, painter, progress):
+        sx, opacity = 1.0, 0.26
+        if self.current_state == "jump":
+            sx, opacity = 0.62, 0.14
+        elif self.current_state == "drop":
+            sx, opacity = 1.16, 0.30
+        elif self.current_state == "stretch":
+            sx = 1.08
+
+        painter.save()
+        painter.setOpacity(opacity)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(QColor(0, 0, 0, 255)))
+        painter.translate(140, 244)
+        painter.scale(sx, 1)
+        painter.drawEllipse(-66, -10, 132, 20)
+        painter.restore()
+
+    def _draw_layer(self, painter, layer, progress):
+        layer_id = layer["id"]
+        tx, ty, sx, sy, rot, opacity = self._transform_for(layer_id, progress)
+
+        painter.save()
+        painter.setOpacity(opacity)
+        painter.translate(140 + tx, 140 + ty)
+        painter.rotate(rot)
+        painter.scale(sx, sy)
+        painter.translate(-140, -140)
+        painter.drawPixmap(0, 0, layer["pixmap"])
+        painter.restore()
+
+    def _transform_for(self, layer_id, progress):
+        state = self.current_state
+        pulse = math.sin(time.time() * 2.1)
+        tx, ty, sx, sy, rot, opacity = 0.0, pulse * 1.2, 1.0, 1.0, 0.0, 1.0
+
+        if state == "hover":
+            e = ease_sine(progress)
+            ty -= 8 * e
+            rot = -2.2 * e
+            sx += 0.025 * e
+            sy += 0.015 * e
+            if layer_id in ("face", "whiskers"):
+                ty -= 5 * e
+        elif state == "pet":
+            e = ease_sine(progress)
+            ty += 5 * e
+            sx += 0.05 * e
+            sy -= 0.06 * e
+            if layer_id == "paws":
+                ty -= 9 * e
+            if layer_id in ("blush", "eyes-happy"):
+                opacity = e
+        elif state == "happy":
+            e = ease_sine(progress)
+            ty -= 10 * e
+            sx += 0.07 * e
+            sy += 0.02 * e
+            rot = math.sin(progress * math.pi * 5) * 4
+            if layer_id == "tail":
+                rot += math.sin(time.time() * 28) * 12
+            if layer_id == "heart":
+                ty -= 20 * progress
+                sx = sy = 0.7 + 0.45 * e
+                opacity = 1 - progress * 0.75
         elif state == "jump":
-            self._anim_jump()
+            e = ease_sine(progress)
+            ty -= 42 * e
+            sx += 0.06 * e
+            sy -= 0.04 * e
+            if layer_id == "motion-lines":
+                opacity = e
         elif state == "stretch":
-            self._anim_stretch()
+            e = ease_sine(progress)
+            sx += 0.12 * e
+            sy -= 0.10 * e
+            rot = math.sin(progress * math.pi * 2) * 2
         elif state == "sleepy":
-            self._anim_sleepy()
+            e = ease_sine(progress)
+            ty += 5 * e
+            rot = math.sin(progress * math.pi * 2) * 3
+            sx -= 0.015 * e
+            sy -= 0.015 * e
+            if layer_id == "zzz":
+                ty -= 18 * progress
+                opacity = e
+        elif state == "dragging":
+            rot = math.sin(time.time() * 16) * 4
+            sx = 1.02 + math.sin(time.time() * 12) * 0.015
+            sy = 0.98 - math.sin(time.time() * 12) * 0.015
+        elif state == "drop":
+            e = ease_sine(progress)
+            ty += 8 * e
+            sx += 0.08 * e
+            sy -= 0.08 * e
+            if layer_id in ("blush", "motion-lines"):
+                opacity = e
 
-    def _anim_breath(self):
-        self.anim = QPropertyAnimation(self.label, b"geometry")
-        self.anim.setDuration(4000)
-        self.anim.setLoopCount(-1)
-        geo = self.label.geometry()
-        s = max(int(self.width() * 0.008), 1)
-        self.anim.setKeyValueAt(0, geo)
-        self.anim.setKeyValueAt(0.25, geo.adjusted(-s, -s, s * 2, s * 2))
-        self.anim.setKeyValueAt(0.5, geo)
-        self.anim.setKeyValueAt(0.75, geo.adjusted(s, s, -(s * 2), -(s * 2)))
-        self.anim.setKeyValueAt(1, geo)
-        self.anim.setEasingCurve(QEasingCurve.Type.InOutSine)
-        self.anim.start()
+        return tx, ty, sx, sy, rot, opacity
 
-    def _anim_hover(self):
-        self.anim = QPropertyAnimation(self.label, b"geometry")
-        self.anim.setDuration(600)
-        geo = self.label.geometry()
-        s = int(self.width() * 0.05)
-        self.anim.setKeyValueAt(0, geo)
-        self.anim.setKeyValueAt(0.2, geo.adjusted(-s, -s, s * 2, s * 2))
-        self.anim.setKeyValueAt(0.4, geo.adjusted(s // 2, s // 2, -(s), -(s)))
-        self.anim.setKeyValueAt(0.6, geo.adjusted(-s // 2, -s // 2, s, s))
-        self.anim.setKeyValueAt(0.8, geo.adjusted(s // 4, s // 4, -(s // 2), -(s // 2)))
-        self.anim.setKeyValueAt(1, geo)
-        self.anim.setEasingCurve(QEasingCurve.Type.OutElastic)
-        self.anim.start()
-
-    def _anim_jump(self):
-        w = self
-        self.anim = QPropertyAnimation(w, b"pos")
-        self.anim.setDuration(700)
-        pos = w.pos()
-        self.anim.setKeyValueAt(0, pos)
-        self.anim.setKeyValueAt(0.25, pos + QPoint(0, -30))
-        self.anim.setKeyValueAt(0.55, pos + QPoint(0, -45))
-        self.anim.setKeyValueAt(0.75, pos + QPoint(0, -15))
-        self.anim.setKeyValueAt(1, pos)
-        self.anim.setEasingCurve(QEasingCurve.Type.OutBounce)
-        self.anim.start()
-
-    def _anim_stretch(self):
-        geo = self.label.geometry()
-        w, h = geo.width(), geo.height()
-        sw = int(w * 0.08)
-        sh = int(h * 0.06)
-
-        self.anim = QPropertyAnimation(self.label, b"geometry")
-        self.anim.setDuration(1500)
-        self.anim.setKeyValueAt(0, geo)
-        self.anim.setKeyValueAt(0.2, QRect(
-            geo.x() - sw, geo.y(), w + sw * 2, h - sh))
-        self.anim.setKeyValueAt(0.45, QRect(
-            geo.x(), geo.y() - sh, w, h + sh * 2))
-        self.anim.setKeyValueAt(0.7, QRect(
-            geo.x() - sw // 2, geo.y(), w + sw, h - sh // 2))
-        self.anim.setKeyValueAt(1, geo)
-        self.anim.setEasingCurve(QEasingCurve.Type.InOutBack)
-        self.anim.start()
-
-    def _anim_sleepy(self):
-        self.anim = QPropertyAnimation(self.label, b"geometry")
-        self.anim.setDuration(3000)
-        geo = self.label.geometry()
-        s = 8
-        self.anim.setKeyValueAt(0, geo)
-        self.anim.setKeyValueAt(0.3, geo.translated(s, s // 2))
-        self.anim.setKeyValueAt(0.6, geo.translated(-s, s // 2))
-        self.anim.setKeyValueAt(1, geo)
-        self.anim.setEasingCurve(QEasingCurve.Type.InOutSine)
-        self.anim.start()
-
-    def _randomize_image(self):
-        if len(IMAGES) <= 1:
-            return
-        idx = random.randrange(len(IMAGES))
-        if idx != self.current_image_idx:
-            self._load_image(idx)
-
-    # --- Random Action Scheduling ---
-
-    def _start_idle_swap(self):
-        if self._idle_swap_timer:
-            self._idle_swap_timer.stop()
-        self._idle_swap_timer = QTimer(self)
-        self._idle_swap_timer.timeout.connect(self._on_idle_swap)
-        self._idle_swap_timer.start(8000)
-
-    def _on_idle_swap(self):
-        if self.current_state == "idle":
-            self._randomize_image()
+    # --- Random action scheduling ---
 
     def _schedule_random_action(self):
         if not self.settings["animation_enabled"]:
@@ -314,6 +323,7 @@ class CocoPet(QWidget):
         min_delay = max(15000 - freq * 1500, 3000)
         max_delay = min_delay + 20000
         delay = random.randint(min_delay, max_delay)
+
         if self._random_action_timer:
             self._random_action_timer.stop()
         self._random_action_timer = QTimer(self)
@@ -327,54 +337,69 @@ class CocoPet(QWidget):
             return
 
         available = []
-        for a in ["jump", "stretch", "sleepy"]:
-            info = ANIM_STATES[a]
-            last = self.cooldowns.get(a, 0)
+        for action in RANDOM_ACTIONS:
+            info = ANIM_STATES[action]
+            last = self.cooldowns.get(action, 0)
             if time.time() * 1000 - last >= info["cooldown"]:
-                available.append(a)
+                available.append(action)
 
-        if not available:
-            self._schedule_random_action()
-            return
+        if available:
+            total_weight = sum(ANIM_STATES[a]["weight"] for a in available)
+            pick = random.random() * total_weight
+            for action in available:
+                pick -= ANIM_STATES[action]["weight"]
+                if pick <= 0:
+                    self.request_state(action)
+                    break
 
-        total_w = sum(ANIM_STATES[a]["weight"] for a in available)
-        r = random.random() * total_w
-        for a in available:
-            r -= ANIM_STATES[a]["weight"]
-            if r <= 0:
-                self.request_state(a)
-                break
-
-        duration = ANIM_STATES.get(self.current_state, {}).get("duration", 3000)
+        duration = ANIM_STATES.get(self.current_state, {}).get("duration", 1200)
         QTimer.singleShot(duration + 500, self._schedule_random_action)
 
-    # --- Mouse Events ---
+    # --- Mouse events ---
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.RightButton:
             self._show_context_menu(event.globalPosition().toPoint())
             return
         if event.button() == Qt.MouseButton.LeftButton:
-            self.dragging = True
-            self.drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self.pointer_down = True
+            self.dragging = False
+            self.press_global = event.globalPosition().toPoint()
+            self.press_window = self.pos()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseMoveEvent(self, event):
+        if not self.pointer_down:
+            return
+        current = event.globalPosition().toPoint()
+        delta = current - self.press_global
+        if not self.dragging and (abs(delta.x()) + abs(delta.y())) > 4:
+            self.dragging = True
+            self.request_state("dragging", force=True)
         if self.dragging:
-            new_pos = event.globalPosition().toPoint() - self.drag_offset
-            self.move(new_pos)
+            self.move(self.press_window + delta)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.dragging:
+        if event.button() != Qt.MouseButton.LeftButton or not self.pointer_down:
+            return
+        self.pointer_down = False
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        if self.dragging:
             self.dragging = False
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
             self._save_position()
+            self.request_state("drop", force=True)
+        elif time.time() - self.last_double_click_at > 0.25:
+            self.request_state("pet")
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.last_double_click_at = time.time()
+            self.request_state("happy", force=True)
 
     def enterEvent(self, event):
-        if self.settings["animation_enabled"]:
-            self.request_state("hover")
+        self.request_state("hover")
 
-    # --- Context Menu ---
+    # --- Context menu ---
 
     def _show_context_menu(self, pos):
         menu = QMenu(self)
@@ -402,39 +427,47 @@ class CocoPet(QWidget):
             }
         """)
 
-        menu.addAction("放大 🔍", self._scale_up)
-        menu.addAction("缩小 🔎", self._scale_down)
+        menu.addAction("放大", self._scale_up)
+        menu.addAction("缩小", self._scale_down)
         menu.addSeparator()
 
-        anim_label = "暂停动作 ⏸" if self.settings["animation_enabled"] else "恢复动作 ▶️"
+        anim_label = "暂停动作" if self.settings["animation_enabled"] else "恢复动作"
         menu.addAction(anim_label, self._toggle_animation)
 
-        top_label = "取消置顶 🔽" if self.settings["always_on_top"] else "置顶 🔝"
+        top_label = "取消置顶" if self.settings["always_on_top"] else "置顶"
         menu.addAction(top_label, self._toggle_top)
         menu.addSeparator()
-        menu.addAction("退出 ❌", QApplication.quit)
 
+        test_menu = menu.addMenu("动作测试")
+        for label, state in [
+            ("摸摸", "pet"),
+            ("开心", "happy"),
+            ("跳跃", "jump"),
+            ("伸懒腰", "stretch"),
+            ("困困", "sleepy"),
+            ("落地", "drop"),
+        ]:
+            test_menu.addAction(label, lambda checked=False, s=state: self.request_state(s, force=True))
+
+        menu.addSeparator()
+        menu.addAction("退出", QApplication.quit)
         menu.exec(pos)
 
     def _scale_up(self):
-        s = min(self.settings["scale"] + 0.1, 2.0)
-        self.settings["scale"] = s
+        self.settings["scale"] = min(self.settings["scale"] + 0.1, 2.0)
         self._apply_scale()
         self._save_settings()
 
     def _scale_down(self):
-        s = max(self.settings["scale"] - 0.1, 0.4)
-        self.settings["scale"] = s
+        self.settings["scale"] = max(self.settings["scale"] - 0.1, 0.4)
         self._apply_scale()
         self._save_settings()
 
     def _apply_scale(self):
-        s = self.settings["scale"]
-        size = int(280 * s)
+        size = int(CANVAS_SIZE * self.settings["scale"])
         self.setFixedSize(size, size)
         self.label.setGeometry(0, 0, size, size)
-        self._load_image()
-        self._render_full()
+        self._render()
 
     def _toggle_animation(self):
         enabled = not self.settings["animation_enabled"]
@@ -442,15 +475,13 @@ class CocoPet(QWidget):
         if enabled:
             self.locked = False
             self._transition_to("idle")
-            self._start_idle_swap()
             self._schedule_random_action()
         else:
-            if self._idle_swap_timer:
-                self._idle_swap_timer.stop()
             if self._random_action_timer:
                 self._random_action_timer.stop()
-            if hasattr(self, 'anim') and self.anim:
-                self.anim.stop()
+            self._stop_state_timer()
+            self.locked = False
+            self._transition_to("idle")
         self._save_settings()
 
     def _toggle_top(self):
@@ -459,7 +490,7 @@ class CocoPet(QWidget):
         self.show()
         self._save_settings()
 
-    # --- Settings Persistence ---
+    # --- Settings persistence ---
 
     def _load_settings(self):
         try:
@@ -494,6 +525,7 @@ def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     pet = CocoPet()
+    pet.show()
     sys.exit(app.exec())
 
 

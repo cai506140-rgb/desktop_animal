@@ -1,10 +1,13 @@
 import { StateMachine, AnimationState } from './state-machine';
-import type { Settings } from '../preload/index';
-import img0 from '../../assets/微信图片_20260519233435_148_10.jpg';
-import img1 from '../../assets/微信图片_20260519233504_149_10.jpg';
-import img2 from '../../assets/微信图片_20260519233505_150_10.jpg';
-import img3 from '../../assets/微信图片_20260519233505_151_10.jpg';
-import img4 from '../../assets/微信图片_20260519233506_152_10.jpg';
+import { cocoActions, cocoLayers } from './coco-assets';
+
+interface Settings {
+  scale: number;
+  alwaysOnTop: boolean;
+  animationEnabled: boolean;
+  idleAnimationFrequency: number;
+  lastWindowPosition: { x: number; y: number } | null;
+}
 
 declare global {
   interface Window {
@@ -20,7 +23,7 @@ declare global {
 
 export class CocoApp {
   private container!: HTMLElement;
-  private img!: HTMLImageElement;
+  private stage!: HTMLElement;
   private shadow!: HTMLElement;
   private contextMenu!: HTMLElement;
   private stateMachine!: StateMachine;
@@ -33,49 +36,51 @@ export class CocoApp {
     lastWindowPosition: null,
   };
 
-  // Drag state
+  private pointerDown = false;
   private dragging = false;
   private dragStartX = 0;
   private dragStartY = 0;
   private winStartX = 0;
   private winStartY = 0;
 
-  private readonly images = [img0, img1, img2, img3, img4];
-  private currentImageIndex = 0;
-  private idleSwapTimer: ReturnType<typeof setInterval> | null = null;
-
   async init() {
     this.container = document.getElementById('coco-container')!;
-    this.img = document.getElementById('coco-img') as HTMLImageElement;
+    this.stage = document.getElementById('coco-stage')!;
     this.shadow = document.getElementById('coco-shadow')!;
     this.contextMenu = document.getElementById('context-menu')!;
 
     this.settings = await window.cocoAPI.getSettings();
 
-    this.img.src = this.images[0];
-
+    this.renderLayers();
     this.stateMachine = new StateMachine((state) => this.applyState(state));
 
     this.bindEvents();
-    this.startIdleSwap();
     this.scheduleRandomActions();
+    this.applyState('idle');
+  }
+
+  private renderLayers() {
+    this.stage.innerHTML = '';
+    for (const layer of cocoLayers) {
+      const img = document.createElement('img');
+      img.className = `coco-layer layer-${layer.id}`;
+      img.dataset.layer = layer.id;
+      img.src = layer.src;
+      img.alt = '';
+      img.draggable = false;
+      this.stage.appendChild(img);
+    }
   }
 
   private bindEvents() {
-    // Hover
     this.container.addEventListener('mouseenter', () => {
-      if (!this.settings.animationEnabled) return;
-      this.stateMachine.request('hover');
+      this.requestAction('hover');
     });
 
-    this.container.addEventListener('mouseleave', () => {
-      // State machine will auto-return to idle after hover duration
-    });
-
-    // Drag via mousedown/mousemove
     this.container.addEventListener('mousedown', (e) => {
-      if (e.button === 2) return; // right click
-      this.dragging = true;
+      if (e.button === 2) return;
+      this.pointerDown = true;
+      this.dragging = false;
       this.dragStartX = e.screenX;
       this.dragStartY = e.screenY;
       this.winStartX = window.screenX;
@@ -83,21 +88,36 @@ export class CocoApp {
       e.preventDefault();
     });
 
-    document.addEventListener('mousemove', (e) => {
-      if (!this.dragging) return;
-      const dx = e.screenX - this.dragStartX;
-      const dy = e.screenY - this.dragStartY;
-      window.moveTo(this.winStartX + dx, this.winStartY + dy);
+    this.container.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      this.requestAction('happy');
     });
 
-    document.addEventListener('mouseup', () => {
+    document.addEventListener('mousemove', (e) => {
+      if (!this.pointerDown) return;
+      const dx = e.screenX - this.dragStartX;
+      const dy = e.screenY - this.dragStartY;
+      if (!this.dragging && Math.hypot(dx, dy) > 4) {
+        this.dragging = true;
+        this.requestAction('dragging', true);
+      }
       if (this.dragging) {
-        this.dragging = false;
-        window.cocoAPI.saveWindowPosition();
+        window.moveTo(this.winStartX + dx, this.winStartY + dy);
       }
     });
 
-    // Context menu
+    document.addEventListener('mouseup', () => {
+      if (!this.pointerDown) return;
+      this.pointerDown = false;
+      if (this.dragging) {
+        this.dragging = false;
+        this.requestAction('drop', true);
+        window.cocoAPI.saveWindowPosition();
+      } else {
+        this.requestAction('pet');
+      }
+    });
+
     this.container.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       this.showContextMenu(e.clientX, e.clientY);
@@ -110,31 +130,46 @@ export class CocoApp {
     this.contextMenu.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       const action = target.dataset.action;
+      const testState = target.dataset.testState as AnimationState | undefined;
+      if (testState) this.requestAction(testState, true);
       if (action) this.handleMenuAction(action);
       this.contextMenu.classList.add('hidden');
     });
   }
 
+  private requestAction(state: AnimationState, force = false) {
+    if (!this.settings.animationEnabled && !force) return false;
+    if (force) {
+      this.stateMachine.reset();
+    }
+    return this.stateMachine.request(state);
+  }
+
   private showContextMenu(x: number, y: number) {
+    this.updateMenuLabels();
     const menu = this.contextMenu;
     menu.classList.remove('hidden');
     menu.style.left = x + 'px';
     menu.style.top = y + 'px';
 
-    // Update toggle labels
-    const animItem = menu.querySelector('[data-action="toggle-animation"]')!;
-    animItem.textContent = this.settings.animationEnabled ? '暂停动作 ⏸' : '恢复动作 ▶️';
-
-    const topItem = menu.querySelector('[data-action="toggle-top"]')!;
-    topItem.textContent = this.settings.alwaysOnTop ? '取消置顶 🔽' : '置顶 🔝';
-
-    // Keep menu on screen
     const rect = menu.getBoundingClientRect();
     if (rect.right > window.innerWidth) {
       menu.style.left = (x - rect.width) + 'px';
     }
     if (rect.bottom > window.innerHeight) {
       menu.style.top = (y - rect.height) + 'px';
+    }
+  }
+
+  private updateMenuLabels() {
+    const animItem = this.contextMenu.querySelector('[data-action="toggle-animation"]');
+    if (animItem) {
+      animItem.textContent = this.settings.animationEnabled ? '暂停动作' : '恢复动作';
+    }
+
+    const topItem = this.contextMenu.querySelector('[data-action="toggle-top"]');
+    if (topItem) {
+      topItem.textContent = this.settings.alwaysOnTop ? '取消置顶' : '置顶';
     }
   }
 
@@ -159,11 +194,10 @@ export class CocoApp {
         this.settings.animationEnabled = enabled;
         if (enabled) {
           this.stateMachine.resume();
-          this.startIdleSwap();
           this.scheduleRandomActions();
         } else {
           this.stateMachine.pause();
-          this.stopIdleSwap();
+          this.applyState('idle');
         }
         await window.cocoAPI.saveSettings({ animationEnabled: enabled });
         break;
@@ -182,59 +216,26 @@ export class CocoApp {
   }
 
   private applyState(state: AnimationState) {
-    // Update CSS class
-    this.container.className = 'coco ' + state;
+    this.container.className = `coco ${state}`;
+    this.stage.dataset.state = state;
 
-    // Randomly swap image on idle transitions for variety
-    if (state === 'idle') {
-      this.randomizeImage();
+    for (const layer of cocoLayers) {
+      const el = this.stage.querySelector(`[data-layer="${layer.id}"]`) as HTMLElement | null;
+      if (!el) continue;
+      const visible = layer.visible === 'always' || layer.visible.includes(state);
+      el.classList.toggle('is-visible', visible);
     }
 
-    // Shadow adjustment per state
-    if (state === 'jump') {
-      this.shadow.style.transform = 'translateX(-50%) scale(0.6)';
-      this.shadow.style.opacity = '0.3';
-    } else if (state === 'stretch') {
-      this.shadow.style.transform = 'translateX(-50%) scale(1.1)';
-      this.shadow.style.opacity = '0.5';
-    } else {
-      this.shadow.style.transform = 'translateX(-50%) scale(1)';
-      this.shadow.style.opacity = '1';
-    }
-  }
-
-  private randomizeImage() {
-    // Pick a random different image
-    let idx: number;
-    do {
-      idx = Math.floor(Math.random() * this.images.length);
-    } while (idx === this.currentImageIndex && this.images.length > 1);
-    this.currentImageIndex = idx;
-    this.img.src = this.images[idx];
-  }
-
-  private startIdleSwap() {
-    this.stopIdleSwap();
-    this.idleSwapTimer = setInterval(() => {
-      if (this.stateMachine.state === 'idle') {
-        this.randomizeImage();
-      }
-    }, 8000);
-  }
-
-  private stopIdleSwap() {
-    if (this.idleSwapTimer) {
-      clearInterval(this.idleSwapTimer);
-      this.idleSwapTimer = null;
-    }
+    this.shadow.dataset.state = state;
   }
 
   private scheduleRandomActions() {
     if (!this.settings.animationEnabled) return;
-    // Frequency maps to min delay: higher freq = shorter min delay
     const freq = this.settings.idleAnimationFrequency;
     const minDelay = Math.max(15000 - freq * 1500, 3000);
     const maxDelay = minDelay + 20000;
     this.stateMachine.scheduleRandom(minDelay, maxDelay);
   }
 }
+
+export { cocoActions };
