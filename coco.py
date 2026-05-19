@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Coco Desktop Pet - a layered Coco-shaped desktop companion."""
+# -*- coding: utf-8 -*-
+"""Coco Desktop Pet - a layered ragdoll kitten desktop companion."""
 import json
 import math
 import random
@@ -215,13 +216,22 @@ class CocoPet(QWidget):
         return visible == "always" or state in visible
 
     def _draw_shadow(self, painter, progress):
-        sx, opacity = 1.0, 0.26
-        if self.current_state == "jump":
+        state = self.current_state
+        sx, opacity = 1.0, 0.28
+        if state == "jump":
             sx, opacity = 0.62, 0.14
-        elif self.current_state == "drop":
-            sx, opacity = 1.16, 0.30
-        elif self.current_state == "stretch":
+        elif state == "drop":
+            sx, opacity = 1.16, 0.32
+        elif state == "stretch":
             sx = 1.08
+        elif state == "hover":
+            sx, opacity = 0.90, 0.18
+        elif state == "pet":
+            sx, opacity = 1.08, 0.36
+        elif state == "happy":
+            pulse = math.sin(time.time() * 9.67)
+            sx = 1.0 + pulse * 0.08
+            opacity = 0.26 + abs(pulse) * 0.10
 
         painter.save()
         painter.setOpacity(opacity)
@@ -247,70 +257,103 @@ class CocoPet(QWidget):
 
     def _transform_for(self, layer_id, progress):
         state = self.current_state
-        pulse = math.sin(time.time() * 2.1)
-        tx, ty, sx, sy, rot, opacity = 0.0, pulse * 1.2, 1.0, 1.0, 0.0, 1.0
+        now = time.time()
+        idle_breath = math.sin(now * 1.5)
 
-        if state == "hover":
-            e = ease_sine(progress)
-            ty -= 8 * e
-            rot = -2.2 * e
-            sx += 0.025 * e
-            sy += 0.015 * e
-            if layer_id in ("face", "whiskers"):
-                ty -= 5 * e
-        elif state == "pet":
-            e = ease_sine(progress)
-            ty += 5 * e
-            sx += 0.05 * e
-            sy -= 0.06 * e
-            if layer_id == "paws":
-                ty -= 9 * e
-            if layer_id in ("blush", "eyes-happy"):
-                opacity = e
-        elif state == "happy":
+        # Default idle transform — gentle breathing + tail wag + paw knead
+        tx, ty, sx, sy, rot, opacity = 0.0, idle_breath * 1.8, 1.0, 1.0, 0.0, 1.0
+
+        if state == "idle":
+            sy = 1.0 + idle_breath * 0.012
+            if layer_id == "tail":
+                t = now * 1.45
+                rot = math.sin(t) * 5.5 + math.sin(t * 2.3) * 1.5
+            elif layer_id == "paws":
+                t = now * 1.14
+                ty = math.sin(t) * 1.5
+                rot = math.cos(t * 1.7) * 0.8
+
+        elif state == "hover":
             e = ease_sine(progress)
             ty -= 10 * e
-            sx += 0.07 * e
+            rot = -2.5 * e
+            sx += 0.04 * e
             sy += 0.02 * e
-            rot = math.sin(progress * math.pi * 5) * 4
+            if layer_id in ("face", "whiskers"):
+                ty -= 7 * e
+
+        elif state == "pet":
+            e = ease_sine(progress)
+            ty += 6 * e
+            sx += 0.08 * e
+            sy -= 0.06 * e
+            if layer_id == "paws":
+                ty -= 10 * e
+            if layer_id in ("blush", "eyes-happy"):
+                opacity = e
+
+        elif state == "happy":
+            e = ease_sine(progress)
+            ty -= 13 * e
+            sx += 0.08 * e
+            sy -= 0.02 * e
+            rot = math.sin(progress * math.pi * 3) * 3.5
             if layer_id == "tail":
-                rot += math.sin(time.time() * 28) * 12
+                rot += math.sin(now * 28) * 14
             if layer_id == "heart":
-                ty -= 20 * progress
-                sx = sy = 0.7 + 0.45 * e
-                opacity = 1 - progress * 0.75
+                ty -= 28 * progress
+                sx = sy = 0.6 + 0.55 * e
+                opacity = max(0, 1 - progress * 0.85)
+
         elif state == "jump":
             e = ease_sine(progress)
-            ty -= 42 * e
-            sx += 0.06 * e
-            sy -= 0.04 * e
+            c = ease_sine(clamp(progress * 6.67))  # crouch phase
+            if progress < 0.15:
+                sx = 1.0 - 0.1 * (progress / 0.15)
+                sy = 1.0 + 0.1 * (progress / 0.15)
+            else:
+                ty -= 44 * ((progress - 0.15) / 0.85)
+                sx = 1.0 + 0.06 * e
+                sy = 1.0 - 0.06 * e
             if layer_id == "motion-lines":
                 opacity = e
+
         elif state == "stretch":
             e = ease_sine(progress)
-            sx += 0.12 * e
-            sy -= 0.10 * e
-            rot = math.sin(progress * math.pi * 2) * 2
+            sx += 0.14 * e
+            sy -= 0.12 * e
+            rot = math.sin(progress * math.pi * 2) * 2.5
+            if layer_id == "belly-fluff":
+                sx += 0.02 * e
+                sy -= 0.02 * e
+
         elif state == "sleepy":
             e = ease_sine(progress)
-            ty += 5 * e
-            rot = math.sin(progress * math.pi * 2) * 3
-            sx -= 0.015 * e
-            sy -= 0.015 * e
+            ty += 6 * e
+            rot = math.sin(progress * math.pi * 2.2) * 4
+            sx -= 0.02 * e
+            sy -= 0.02 * e
             if layer_id == "zzz":
-                ty -= 18 * progress
+                ty -= 22 * progress
+                sx = sy = 0.8 + 0.25 * progress
                 opacity = e
+
         elif state == "dragging":
-            rot = math.sin(time.time() * 16) * 4
-            sx = 1.02 + math.sin(time.time() * 12) * 0.015
-            sy = 0.98 - math.sin(time.time() * 12) * 0.015
+            rot = math.sin(now * 15) * 4.5
+            sx = 1.03 + math.sin(now * 11) * 0.02
+            sy = 0.97 - math.sin(now * 11) * 0.02
+            if layer_id == "paws":
+                rot = 0  # hold paws still during drag
+
         elif state == "drop":
             e = ease_sine(progress)
-            ty += 8 * e
-            sx += 0.08 * e
-            sy -= 0.08 * e
+            ty += 10 * e
+            sx += 0.10 * e
+            sy -= 0.10 * e
             if layer_id in ("blush", "motion-lines"):
                 opacity = e
+            if layer_id == "paws":
+                ty -= 4 * e
 
         return tx, ty, sx, sy, rot, opacity
 

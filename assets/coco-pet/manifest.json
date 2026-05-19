@@ -1,6 +1,7 @@
 {
-  "version": 1,
-  "name": "Coco mixed photo pet",
+  "version": 2,
+  "name": "Coco ragdoll kitten pet",
+  "description": "Cream fluffy ragdoll kitten — dark ears/face/tail, white paws, blue eyes — rendered as layered light-animation",
   "canvasSize": 280,
   "baseLayers": [
     "tail",
@@ -11,12 +12,12 @@
     "paws"
   ],
   "layers": [
-    { "id": "tail", "path": "tail.png", "role": "photo", "visible": "always" },
-    { "id": "body", "path": "body.png", "role": "photo", "visible": "always" },
-    { "id": "belly-fluff", "path": "belly-fluff.png", "role": "photo", "visible": "always" },
-    { "id": "face", "path": "face.png", "role": "photo", "visible": "always" },
-    { "id": "whiskers", "path": "whiskers.png", "role": "drawn-detail", "visible": "always" },
-    { "id": "paws", "path": "paws.png", "role": "drawn-detail", "visible": "always" },
+    { "id": "tail", "path": "tail.png", "role": "body-part", "visible": "always" },
+    { "id": "body", "path": "body.png", "role": "body-part", "visible": "always" },
+    { "id": "belly-fluff", "path": "belly-fluff.png", "role": "overlay", "visible": "always" },
+    { "id": "face", "path": "face.png", "role": "body-part", "visible": "always" },
+    { "id": "whiskers", "path": "whiskers.png", "role": "detail", "visible": "always" },
+    { "id": "paws", "path": "paws.png", "role": "body-part", "visible": "always" },
     { "id": "blush", "path": "blush.png", "role": "expression", "visible": ["pet", "happy", "drop"] },
     { "id": "eyes-happy", "path": "eyes-happy.png", "role": "expression", "visible": ["pet", "happy"] },
     { "id": "eyes-sleepy", "path": "eyes-sleepy.png", "role": "expression", "visible": ["sleepy"] },
@@ -25,14 +26,14 @@
     { "id": "zzz", "path": "zzz.png", "role": "effect", "visible": ["sleepy"] }
   ],
   "actions": [
-    "idle",
-    "hover",
-    "pet",
-    "happy",
-    "jump",
-    "stretch",
-    "sleepy",
-    "dragging",
-    "drop"
+    { "id": "idle", "intent": "Gentle breathing with slow tail sway — kitten sits at rest, chest rises and falls" },
+    { "id": "hover", "intent": "Crouch then peek up — kitten notices cursor and stretches neck slightly, ears perk" },
+    { "id": "pet", "intent": "Pet bounce with paw tap — kitten arches into the touch, paws knead, blush shows" },
+    { "id": "happy", "intent": "Joy pop with heart — kitten springs up excited, tail wags fast, heart floats above" },
+    { "id": "jump", "intent": "Squash-and-stretch leap — kitten crouches down then springs upward, motion lines trail" },
+    { "id": "stretch", "intent": "Full-body morning stretch — kitten elongates vertically then compresses, slight side-rock" },
+    { "id": "sleepy", "intent": "Drowsy sway — kitten rocks side to side with half-closed eyes, zzz bubble drifts up" },
+    { "id": "dragging", "intent": "Drag wobble — kitten squishes and wobbles while being carried, alternating squash axes" },
+    { "id": "drop", "intent": "Drop settle — kitten lands with a squish, bounces once, then settles to idle, blush fades" }
   ]
 }
