@@ -19,9 +19,12 @@ export const ANIMATIONS: Record<AnimationState, AnimationDef> = {
   sleepy:  { state: 'sleepy',  durationMs: 3200,  cooldownMs: 10000, weight: 1 },
   dragging:{ state: 'dragging',durationMs: 0,     cooldownMs: 0,     weight: 0 },
   drop:    { state: 'drop',    durationMs: 650,   cooldownMs: 600,   weight: 0 },
+  roll:    { state: 'roll',    durationMs: 1600,  cooldownMs: 12000, weight: 2 },
+  focus:   { state: 'focus',   durationMs: 1800,  cooldownMs: 9000,  weight: 2 },
+  play:    { state: 'play',    durationMs: 1400,  cooldownMs: 9000,  weight: 2 },
 };
 
-export const RANDOM_ACTIONS: AnimationState[] = ['jump', 'stretch', 'sleepy'];
+export const RANDOM_ACTIONS: AnimationState[] = ['jump', 'play', 'focus', 'sleepy', 'roll'];
 
 export class StateMachine {
   private current: AnimationState = 'idle';

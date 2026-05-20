@@ -5,6 +5,7 @@
   "main": "dist/main/index.js",
   "type": "commonjs",
   "scripts": {
+    "generate:poses": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-coco-poses.ps1",
     "dev": "vite src/renderer --host 127.0.0.1 --port 5173",
     "build": "vite build src/renderer --base ./ --outDir ../../dist/renderer --emptyOutDir && tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
     "start": "npm run build && electron .",

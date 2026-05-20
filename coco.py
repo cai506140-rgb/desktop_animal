@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Coco Desktop Pet - a layered ragdoll kitten desktop companion."""
+"""Coco Desktop Pet - Q-style kitten desktop companion."""
 import json
 import math
 import random
@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QTimer, Qt
-from PySide6.QtGui import QColor, QBrush, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QBrush, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QWidget
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "coco-pet"
@@ -18,18 +18,21 @@ SETTINGS_PATH = Path(__file__).parent / "coco_settings.json"
 CANVAS_SIZE = 280
 
 ANIM_STATES = {
-    "idle":     {"duration": 0,    "cooldown": 0,     "weight": 0},
-    "hover":    {"duration": 700,  "cooldown": 1200,  "weight": 0},
-    "pet":      {"duration": 900,  "cooldown": 700,   "weight": 0},
-    "happy":    {"duration": 1300, "cooldown": 1800,  "weight": 0},
-    "jump":     {"duration": 700,  "cooldown": 8000,  "weight": 3},
-    "stretch":  {"duration": 1500, "cooldown": 15000, "weight": 2},
-    "sleepy":   {"duration": 3200, "cooldown": 10000, "weight": 1},
-    "dragging": {"duration": 0,    "cooldown": 0,     "weight": 0},
-    "drop":     {"duration": 650,  "cooldown": 600,   "weight": 0},
+    "idle": {"duration": 0, "cooldown": 0, "weight": 0},
+    "hover": {"duration": 700, "cooldown": 1200, "weight": 0},
+    "pet": {"duration": 900, "cooldown": 700, "weight": 0},
+    "happy": {"duration": 1300, "cooldown": 1800, "weight": 0},
+    "jump": {"duration": 700, "cooldown": 8000, "weight": 3},
+    "stretch": {"duration": 1500, "cooldown": 15000, "weight": 2},
+    "sleepy": {"duration": 3200, "cooldown": 10000, "weight": 1},
+    "dragging": {"duration": 0, "cooldown": 0, "weight": 0},
+    "drop": {"duration": 650, "cooldown": 600, "weight": 0},
+    "roll": {"duration": 1600, "cooldown": 12000, "weight": 2},
+    "focus": {"duration": 1800, "cooldown": 9000, "weight": 2},
+    "play": {"duration": 1400, "cooldown": 9000, "weight": 2},
 }
 
-RANDOM_ACTIONS = ["jump", "stretch", "sleepy"]
+RANDOM_ACTIONS = ["jump", "play", "focus", "sleepy", "roll"]
 
 DEFAULT_SETTINGS = {
     "scale": 1.0,
@@ -79,31 +82,25 @@ class CocoPet(QWidget):
         if self.settings["animation_enabled"]:
             self._schedule_random_action()
 
-    # --- Setup ---
-
     def _load_manifest(self):
         try:
             return json.loads(MANIFEST_PATH.read_text("utf-8"))
         except Exception:
             return {
                 "layers": [
-                    {"id": "tail", "path": "tail.png", "visible": "always"},
-                    {"id": "body", "path": "body.png", "visible": "always"},
-                    {"id": "belly-fluff", "path": "belly-fluff.png", "visible": "always"},
-                    {"id": "face", "path": "face.png", "visible": "always"},
-                    {"id": "whiskers", "path": "whiskers.png", "visible": "always"},
-                    {"id": "paws", "path": "paws.png", "visible": "always"},
+                    {"id": "pose-front", "path": "pose-front.png", "visible": "always"},
+                    {"id": "heart", "path": "heart.png", "visible": ["happy", "pet"]},
+                    {"id": "motion-lines", "path": "motion-lines.png", "visible": ["jump", "dragging", "drop", "play"]},
+                    {"id": "zzz", "path": "zzz.png", "visible": ["sleepy"]},
                 ]
             }
 
     def _load_layers(self):
         loaded = []
         for layer in self.manifest.get("layers", []):
-            path = ASSETS_DIR / layer["path"]
-            pixmap = QPixmap(str(path))
-            if pixmap.isNull():
-                continue
-            loaded.append({**layer, "pixmap": pixmap})
+            pixmap = QPixmap(str(ASSETS_DIR / layer["path"]))
+            if not pixmap.isNull():
+                loaded.append({**layer, "pixmap": pixmap})
         if not loaded:
             raise RuntimeError(f"No Coco pet layers found in {ASSETS_DIR}")
         return loaded
@@ -129,8 +126,6 @@ class CocoPet(QWidget):
         if self.settings["always_on_top"]:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-
-    # --- State machine ---
 
     def request_state(self, state, force=False):
         if state not in ANIM_STATES:
@@ -185,8 +180,6 @@ class CocoPet(QWidget):
         if self.current_state != "idle":
             self._transition_to("idle")
 
-    # --- Rendering ---
-
     def _render(self):
         base = max(self.width(), 1)
         scale = base / CANVAS_SIZE
@@ -202,7 +195,7 @@ class CocoPet(QWidget):
         duration = max(ANIM_STATES[self.current_state]["duration"], 1)
         progress = clamp(elapsed_ms / duration)
 
-        self._draw_shadow(painter, progress)
+        self._draw_shadow(painter)
         for layer in self.layers:
             if self._layer_visible(layer, self.current_state):
                 self._draw_layer(painter, layer, progress)
@@ -215,36 +208,31 @@ class CocoPet(QWidget):
         visible = layer.get("visible", "always")
         return visible == "always" or state in visible
 
-    def _draw_shadow(self, painter, progress):
+    def _draw_shadow(self, painter):
         state = self.current_state
-        sx, opacity = 1.0, 0.28
-        if state == "jump":
+        sx, opacity = 1.0, 0.24
+        if state in ("jump", "play"):
             sx, opacity = 0.62, 0.14
-        elif state == "drop":
-            sx, opacity = 1.16, 0.32
-        elif state == "stretch":
-            sx = 1.08
-        elif state == "hover":
+        elif state in ("hover", "focus"):
             sx, opacity = 0.90, 0.18
-        elif state == "pet":
-            sx, opacity = 1.08, 0.36
-        elif state == "happy":
-            pulse = math.sin(time.time() * 9.67)
-            sx = 1.0 + pulse * 0.08
-            opacity = 0.26 + abs(pulse) * 0.10
+        elif state in ("pet", "drop"):
+            sx, opacity = 1.12, 0.30
+        elif state == "roll":
+            pulse = math.sin(time.time() * 8)
+            sx = 1.0 + pulse * 0.10
+            opacity = 0.22 + abs(pulse) * 0.08
 
         painter.save()
         painter.setOpacity(opacity)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(QColor(0, 0, 0, 255)))
-        painter.translate(140, 244)
+        painter.translate(140, 246)
         painter.scale(sx, 1)
-        painter.drawEllipse(-66, -10, 132, 20)
+        painter.drawEllipse(-70, -10, 140, 20)
         painter.restore()
 
     def _draw_layer(self, painter, layer, progress):
-        layer_id = layer["id"]
-        tx, ty, sx, sy, rot, opacity = self._transform_for(layer_id, progress)
+        tx, ty, sx, sy, rot, opacity = self._transform_for(layer["id"], progress)
 
         painter.save()
         painter.setOpacity(opacity)
@@ -258,106 +246,115 @@ class CocoPet(QWidget):
     def _transform_for(self, layer_id, progress):
         state = self.current_state
         now = time.time()
-        idle_breath = math.sin(now * 1.5)
-
-        # Default idle transform — gentle breathing + tail wag + paw knead
-        tx, ty, sx, sy, rot, opacity = 0.0, idle_breath * 1.8, 1.0, 1.0, 0.0, 1.0
+        idle = math.sin(now * 1.5)
+        tx, ty, sx, sy, rot, opacity = 0.0, idle * 1.8, 1.0, 1.0, 0.0, 1.0
 
         if state == "idle":
-            sy = 1.0 + idle_breath * 0.012
-            if layer_id == "tail":
-                t = now * 1.45
-                rot = math.sin(t) * 5.5 + math.sin(t * 2.3) * 1.5
-            elif layer_id == "paws":
-                t = now * 1.14
-                ty = math.sin(t) * 1.5
-                rot = math.cos(t * 1.7) * 0.8
+            sy = 1.0 + idle * 0.012
 
         elif state == "hover":
             e = ease_sine(progress)
-            ty -= 10 * e
-            rot = -2.5 * e
-            sx += 0.04 * e
-            sy += 0.02 * e
-            if layer_id in ("face", "whiskers"):
-                ty -= 7 * e
+            ty -= 9 * e
+            sx += 0.035 * e
+            sy += 0.015 * e
+            rot = math.sin(progress * math.pi * 2) * 1.5
 
         elif state == "pet":
             e = ease_sine(progress)
-            ty += 6 * e
+            ty += 8 * e
             sx += 0.08 * e
-            sy -= 0.06 * e
-            if layer_id == "paws":
-                ty -= 10 * e
-            if layer_id in ("blush", "eyes-happy"):
-                opacity = e
+            sy -= 0.08 * e
+            if layer_id == "heart":
+                ty -= 18 * progress
+                sx = sy = 0.65 + 0.35 * e
+                opacity = max(0, 1 - progress)
 
         elif state == "happy":
             e = ease_sine(progress)
-            ty -= 13 * e
+            ty -= 14 * e
             sx += 0.08 * e
             sy -= 0.02 * e
             rot = math.sin(progress * math.pi * 3) * 3.5
-            if layer_id == "tail":
-                rot += math.sin(now * 28) * 14
             if layer_id == "heart":
-                ty -= 28 * progress
-                sx = sy = 0.6 + 0.55 * e
+                ty -= 30 * progress
+                sx = sy = 0.6 + 0.56 * e
                 opacity = max(0, 1 - progress * 0.85)
 
         elif state == "jump":
             e = ease_sine(progress)
-            c = ease_sine(clamp(progress * 6.67))  # crouch phase
             if progress < 0.15:
-                sx = 1.0 - 0.1 * (progress / 0.15)
-                sy = 1.0 + 0.1 * (progress / 0.15)
+                sx = 1.12
+                sy = 0.84
+                ty += 3
             else:
-                ty -= 44 * ((progress - 0.15) / 0.85)
-                sx = 1.0 + 0.06 * e
-                sy = 1.0 - 0.06 * e
+                ty -= 46 * e
+                sx = 0.96 + 0.06 * (1 - e)
+                sy = 1.08 - 0.08 * (1 - e)
             if layer_id == "motion-lines":
                 opacity = e
 
         elif state == "stretch":
             e = ease_sine(progress)
-            sx += 0.14 * e
+            ty += 3 * e
+            sx += 0.16 * e
             sy -= 0.12 * e
             rot = math.sin(progress * math.pi * 2) * 2.5
-            if layer_id == "belly-fluff":
-                sx += 0.02 * e
-                sy -= 0.02 * e
 
         elif state == "sleepy":
             e = ease_sine(progress)
-            ty += 6 * e
-            rot = math.sin(progress * math.pi * 2.2) * 4
-            sx -= 0.02 * e
-            sy -= 0.02 * e
+            ty += 8 * e
+            rot = math.sin(progress * math.pi * 2.2) * 5
+            sx -= 0.04 * e
+            sy -= 0.06 * e
             if layer_id == "zzz":
-                ty -= 22 * progress
-                sx = sy = 0.8 + 0.25 * progress
+                ty -= 24 * progress
+                sx = sy = 0.8 + 0.26 * progress
                 opacity = e
 
         elif state == "dragging":
             rot = math.sin(now * 15) * 4.5
             sx = 1.03 + math.sin(now * 11) * 0.02
             sy = 0.97 - math.sin(now * 11) * 0.02
-            if layer_id == "paws":
-                rot = 0  # hold paws still during drag
 
         elif state == "drop":
             e = ease_sine(progress)
-            ty += 10 * e
-            sx += 0.10 * e
-            sy -= 0.10 * e
-            if layer_id in ("blush", "motion-lines"):
+            ty += 9 * e
+            sx += 0.12 * e
+            sy -= 0.13 * e
+            if layer_id == "motion-lines":
                 opacity = e
-            if layer_id == "paws":
-                ty -= 4 * e
+
+        elif state == "roll":
+            e = ease_sine(progress)
+            ty += 10 * e
+            rot = math.sin(progress * math.pi) * -72
+            sx += 0.05 * e
+            sy -= 0.04 * e
+
+        elif state == "focus":
+            e = ease_sine(progress)
+            ty -= 6 * e
+            sx += 0.06 * e
+            sy += 0.02 * e
+            rot = math.sin(progress * math.pi * 2) * 1.5
+
+        elif state == "play":
+            e = ease_sine(progress)
+            if progress < 0.22:
+                sx += 0.12 * e
+                sy -= 0.12 * e
+                ty += 5 * e
+                rot = -4 * e
+            else:
+                ty -= 30 * e
+                tx += 14 * e
+                sx -= 0.04 * e
+                sy += 0.06 * e
+                rot = 7 * e
+            if layer_id == "motion-lines":
+                opacity = e
 
         return tx, ty, sx, sy, rot, opacity
-
-    # --- Random action scheduling ---
 
     def _schedule_random_action(self):
         if not self.settings["animation_enabled"]:
@@ -387,8 +384,8 @@ class CocoPet(QWidget):
                 available.append(action)
 
         if available:
-            total_weight = sum(ANIM_STATES[a]["weight"] for a in available)
-            pick = random.random() * total_weight
+            total = sum(ANIM_STATES[a]["weight"] for a in available)
+            pick = random.random() * total
             for action in available:
                 pick -= ANIM_STATES[action]["weight"]
                 if pick <= 0:
@@ -397,8 +394,6 @@ class CocoPet(QWidget):
 
         duration = ANIM_STATES.get(self.current_state, {}).get("duration", 1200)
         QTimer.singleShot(duration + 500, self._schedule_random_action)
-
-    # --- Mouse events ---
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.RightButton:
@@ -442,8 +437,6 @@ class CocoPet(QWidget):
     def enterEvent(self, event):
         self.request_state("hover")
 
-    # --- Context menu ---
-
     def _show_context_menu(self, pos):
         menu = QMenu(self)
         menu.setStyleSheet("""
@@ -485,9 +478,11 @@ class CocoPet(QWidget):
         for label, state in [
             ("摸摸", "pet"),
             ("开心", "happy"),
-            ("跳跃", "jump"),
-            ("伸懒腰", "stretch"),
-            ("困困", "sleepy"),
+            ("跳起", "jump"),
+            ("玩耍", "play"),
+            ("盯着看", "focus"),
+            ("翻滚", "roll"),
+            ("睡觉", "sleepy"),
             ("落地", "drop"),
         ]:
             test_menu.addAction(label, lambda checked=False, s=state: self.request_state(s, force=True))
@@ -533,8 +528,6 @@ class CocoPet(QWidget):
         self.show()
         self._save_settings()
 
-    # --- Settings persistence ---
-
     def _load_settings(self):
         try:
             if SETTINGS_PATH.exists():
@@ -546,8 +539,7 @@ class CocoPet(QWidget):
 
     def _save_settings(self):
         try:
-            SETTINGS_PATH.write_text(
-                json.dumps(self.settings, indent=2, ensure_ascii=False), "utf-8")
+            SETTINGS_PATH.write_text(json.dumps(self.settings, indent=2, ensure_ascii=False), "utf-8")
         except Exception:
             pass
 
