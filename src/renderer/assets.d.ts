@@ -8,6 +8,11 @@ declare module '*.jpg' {
   export default src;
 }
 
+declare module '*.webm' {
+  const src: string;
+  export default src;
+}
+
 declare module '*.json' {
   const value: unknown;
   export default value;

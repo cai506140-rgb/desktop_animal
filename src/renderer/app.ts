@@ -1,5 +1,5 @@
 import { StateMachine, AnimationState } from './state-machine';
-import { cocoActions, cocoLayers } from './coco-assets';
+import { cocoActions, cocoMotionAssets } from './coco-assets';
 
 interface Settings {
   scale: number;
@@ -26,7 +26,10 @@ export class CocoApp {
   private stage!: HTMLElement;
   private shadow!: HTMLElement;
   private contextMenu!: HTMLElement;
+  private motionVideo!: HTMLVideoElement;
+  private fallbackImage!: HTMLImageElement;
   private stateMachine!: StateMachine;
+  private currentMotionState: AnimationState | null = null;
 
   private settings: Settings = {
     scale: 1,
@@ -61,15 +64,29 @@ export class CocoApp {
 
   private renderLayers() {
     this.stage.innerHTML = '';
-    for (const layer of cocoLayers) {
-      const img = document.createElement('img');
-      img.className = `coco-layer layer-${layer.id}`;
-      img.dataset.layer = layer.id;
-      img.src = layer.src;
-      img.alt = '';
-      img.draggable = false;
-      this.stage.appendChild(img);
-    }
+    this.fallbackImage = document.createElement('img');
+    this.fallbackImage.className = 'coco-fallback';
+    this.fallbackImage.alt = '';
+    this.fallbackImage.draggable = false;
+
+    this.motionVideo = document.createElement('video');
+    this.motionVideo.className = 'coco-motion';
+    this.motionVideo.muted = true;
+    this.motionVideo.playsInline = true;
+    this.motionVideo.preload = 'auto';
+    this.motionVideo.disablePictureInPicture = true;
+    this.motionVideo.setAttribute('aria-hidden', 'true');
+
+    this.motionVideo.addEventListener('canplay', () => {
+      this.motionVideo.classList.add('is-ready');
+    });
+
+    this.motionVideo.addEventListener('error', () => {
+      this.motionVideo.classList.remove('is-ready');
+    });
+
+    this.stage.appendChild(this.fallbackImage);
+    this.stage.appendChild(this.motionVideo);
   }
 
   private bindEvents() {
@@ -219,11 +236,34 @@ export class CocoApp {
     this.container.className = `coco ${state}`;
     this.stage.dataset.state = state;
 
-    for (const layer of cocoLayers) {
-      const el = this.stage.querySelector(`[data-layer="${layer.id}"]`) as HTMLElement | null;
-      if (!el) continue;
-      const visible = layer.visible === 'always' || layer.visible.includes(state);
-      el.classList.toggle('is-visible', visible);
+    const asset = cocoMotionAssets[state];
+    this.fallbackImage.src = asset.fallback;
+    this.motionVideo.loop = asset.loop;
+
+    if (this.currentMotionState !== state) {
+      this.motionVideo.classList.remove('is-ready');
+      this.motionVideo.src = asset.video;
+      this.currentMotionState = state;
+    }
+
+    if (!this.settings.animationEnabled) {
+      this.motionVideo.pause();
+      this.motionVideo.classList.remove('is-ready');
+      this.shadow.dataset.state = 'idle';
+      return;
+    }
+
+    try {
+      this.motionVideo.currentTime = 0;
+    } catch {
+      // Some decoders reject seeking until metadata is ready; playback still starts at the beginning after src changes.
+    }
+
+    const playPromise = this.motionVideo.play();
+    if (playPromise) {
+      playPromise.catch(() => {
+        this.motionVideo.classList.remove('is-ready');
+      });
     }
 
     this.shadow.dataset.state = state;

@@ -39,34 +39,35 @@ body {
   position: absolute;
   inset: 0;
   transform-origin: 50% 78%;
-  animation: breathe 4.1s ease-in-out infinite;
   pointer-events: none;
 }
 
-.coco-layer {
+.coco-motion,
+.coco-fallback {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  opacity: 0;
-  transform-origin: 50% 78%;
-  transition: opacity 120ms ease;
   pointer-events: none;
 }
 
-.coco-layer.is-visible {
+.coco-fallback {
   opacity: 1;
 }
 
-.layer-pose-front {
-  filter: drop-shadow(0 2px 2px rgba(66, 45, 31, .08));
+.coco-motion {
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
-.layer-heart,
-.layer-zzz,
-.layer-motion-lines {
-  transform-origin: 50% 50%;
+.coco-motion.is-ready {
+  opacity: 1;
+}
+
+.coco-fallback,
+.coco-motion {
+  filter: drop-shadow(0 2px 2px rgba(66, 45, 31, .08));
 }
 
 .shadow {
@@ -81,67 +82,6 @@ body {
   opacity: .86;
   transition: opacity 180ms ease, transform 180ms ease;
   pointer-events: none;
-}
-
-.coco.hover .coco-stage {
-  animation: hoverPeek 700ms ease-in-out;
-}
-
-.coco.pet .coco-stage {
-  animation: petKnead 900ms cubic-bezier(.2, .8, .2, 1);
-}
-
-.coco.pet .layer-heart {
-  animation: heartPop 900ms ease-out;
-}
-
-.coco.happy .coco-stage {
-  animation: happyPop 1.3s ease-in-out;
-}
-
-.coco.happy .layer-heart {
-  animation: heartFloat 1.3s ease-out;
-}
-
-.coco.jump .coco-stage {
-  animation: kittenJump 700ms ease-in-out;
-}
-
-.coco.jump .layer-motion-lines,
-.coco.play .layer-motion-lines {
-  animation: motionFlicker 700ms ease-out;
-}
-
-.coco.stretch .coco-stage {
-  animation: longStretch 1.5s ease-in-out;
-}
-
-.coco.sleepy .coco-stage {
-  animation: sleepyCurl 3.2s ease-in-out;
-}
-
-.coco.sleepy .layer-zzz {
-  animation: zzzFloat 3.2s ease-out;
-}
-
-.coco.dragging .coco-stage {
-  animation: dragWobble 600ms ease-in-out infinite;
-}
-
-.coco.drop .coco-stage {
-  animation: dropSettle 650ms cubic-bezier(.18, .9, .25, 1.2);
-}
-
-.coco.roll .coco-stage {
-  animation: bellyRoll 1.6s ease-in-out;
-}
-
-.coco.focus .coco-stage {
-  animation: focusWatch 1.8s ease-in-out;
-}
-
-.coco.play .coco-stage {
-  animation: playPounce 1.4s ease-in-out;
 }
 
 .coco.hover .shadow,
